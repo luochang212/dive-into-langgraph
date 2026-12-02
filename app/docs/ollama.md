@@ -23,10 +23,10 @@ ollama pull qwen3:4b
 #### 3.1 只在本机使用
 
 ```bash
-ollama serve
+OLLAMA_HOST=127.0.0.1:11435 ollama serve
 ```
 
-默认会在 `http://127.0.0.1:11434` 暴露 HTTP 接口。
+此命令在 `http://127.0.0.1:11435` 提供 HTTP 接口，与 Gradio 的本地 Ollama 配置一致。
 
 #### 3.2 局域网访问（可被其他机器 / Docker 调用）
 
@@ -47,16 +47,19 @@ curl http://127.0.0.1:11435/api/generate -d '{
 
 看到有流式返回内容，说明本地 qwen3:4b + Ollama 服务已经正常工作。
 
-### 5. 在 LangChain 中使用
+### 5. 启动 Gradio 应用
+
+在应用目录运行：
+
+```bash
+cd app
+uv sync
+uv run app.py --provider ollama
+```
+
+也可以在 Python 中直接调用：
 
 ```python
-"""
-运行方法：
-    uv sync
-    OLLAMA_HOST=0.0.0.0:11435 ollama serve
-    uv run python ollama.py
-"""
-
 from langchain_openai import ChatOpenAI
 
 llm = ChatOpenAI(
