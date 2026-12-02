@@ -1,0 +1,8 @@
+/* The sidebar footer is empty; let the chapter list use its space. */
+.myst-primary-sidebar .myst-primary-sidebar-footer {
+  display: none;
+}
+
+.myst-primary-sidebar .myst-primary-sidebar-nav {
+  padding-bottom: 0.5rem;
+}

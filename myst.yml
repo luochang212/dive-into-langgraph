@@ -24,7 +24,10 @@ project:
     - file: 14.langgraph_cli.ipynb
 site:
   template: book-theme
+  parts:
+    primary_sidebar_footer: book/primary-sidebar-footer.md
   options:
+    style: book/site.css
     logo_text: Dive into LangGraph
     favicon: ./img/favicon.ico  # 可选，配置浏览器图标
     # logo: ./img/favicon.png  # 可选，添加自定义logo
