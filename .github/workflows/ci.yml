@@ -70,6 +70,9 @@ jobs:
       - name: Smoke-check notebooks
         run: uv run python scripts/check_notebooks.py
 
+      - name: Test tutorial behavior
+        run: uv run python -m unittest discover -s tests
+
   docs:
     runs-on: ubuntu-latest
     steps:

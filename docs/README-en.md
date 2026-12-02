@@ -52,6 +52,8 @@ This is an open-source ebook project designed to help Agent developers quickly m
 uv sync
 ```
 
+To install the latest compatible stable releases, run `uv sync --upgrade` from the project directory. The tutorial's LangGraph CLI requires prerelease OpenTelemetry dependencies.
+
 <details>
   <summary>Dependency list</summary>
 
@@ -108,7 +110,7 @@ Quick overview of the tutorial:
 | 5 | [Memory](https://luochang212.github.io/dive-into-langgraph-en/memory/) | Learn how to create short-term and long-term memory |
 | 6 | [Context Engineering](https://luochang212.github.io/dive-into-langgraph-en/context/) | Manage context using State, Store, Runtime |
 | 7 | [MCP Server](https://luochang212.github.io/dive-into-langgraph-en/mcp-server/) | How to create MCP Server and integrate with LangGraph |
-| 8 | [Supervisor Pattern](https://luochang212.github.io/dive-into-langgraph-en/supervisor/) | Two methods to implement supervisor pattern: tool-calling, langgraph-supervisor |
+| 8 | [Supervisor Pattern](https://luochang212.github.io/dive-into-langgraph-en/supervisor/) | Implement a tool-calling supervisor, with a brief introduction to langgraph-supervisor |
 | 9 | [Parallelization](https://luochang212.github.io/dive-into-langgraph-en/parallelization/) | How to implement concurrency: node concurrency, `@task` decorator, Map-reduce, Sub-graphs |
 | 10 | [RAG](https://luochang212.github.io/dive-into-langgraph-en/rag/) | Implement RAG: Vector Retrieval, Keyword Retrieval, Hybrid Retrieval |
 | 11 | [Web Search](https://luochang212.github.io/dive-into-langgraph-en/web-search/) | Implement web search functionality: DashScope, Tavily, DDGS, and Exa MCP |

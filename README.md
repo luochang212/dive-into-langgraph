@@ -14,7 +14,7 @@
 
 <div align="center">
 
-中文 | [English](./docs/README-en.md)
+中文 | [English](https://github.com/luochang212/dive-into-langgraph/blob/main/docs/README-en.md)
 
 </div>
 
@@ -49,6 +49,8 @@ npx skills add luochang212/dive-into-langgraph
 ```bash
 uv sync
 ```
+
+要升级到当前可解析的最新稳定版，在项目目录运行 `uv sync --upgrade`。 教程依赖的 LangGraph CLI 需要 OpenTelemetry 的预发布传递依赖。
 
 <details>
   <summary>依赖包列表</summary>
@@ -99,20 +101,20 @@ uv run pre-commit run --all-files
 
 | 序号 | 章节 | 主要内容 |
 | -- | -- | -- |
-| 1 | [快速入门](./1.quickstart.ipynb) | 创建你的第一个 ReAct Agent |
-| 2 | [状态图](./2.stategraph.ipynb) | 使用 StateGraph 创建工作流 |
-| 3 | [中间件](./3.middleware.ipynb) | 使用自定义中间件实现四个功能：预算控制、消息截断、敏感词过滤、PII 检测 |
-| 4 | [人机交互](./4.human_in_the_loop.ipynb) | 使用内置的 HITL 中间件实现人机交互 |
-| 5 | [记忆](./5.memory.ipynb) | 创建短期记忆、长期记忆 |
-| 6 | [上下文工程](./6.context.ipynb) | 使用 State、Store、Runtime 管理上下文 |
-| 7 | [MCP Server](./7.mcp_server.ipynb) | 创建 MCP Server 并接入 LangGraph |
-| 8 | [监督者模式](./8.supervisor.ipynb) | 两种方法实现监督者模式：tool-calling、langgraph-supervisor |
-| 9 | [并行](./9.parallelization.ipynb) | 如何实现并发：节点并发、`@task` 装饰器、Map-reduce、Sub-graphs |
-| 10 | [RAG](./10.rag.ipynb) | 三种方式实现 RAG：向量检索、关键词检索、混合检索 |
-| 11 | [网络搜索](./11.web_search.ipynb) | 实现联网搜索：DashScope、Tavily、DDGS 和 Exa MCP |
-| 12 | [Deep Agents](./12.deep_agents.ipynb) | 简单介绍 Deep Agents |
-| 13 | [Gradio APP](./13.gradio_app.ipynb) | 基于 Gradio 开发流式对话智能体应用 |
-| 14 | [附录：调试页面](./14.langgraph_cli.ipynb) | 介绍 langgraph-cli 提供的调试页面 |
+| 1 | [快速入门](https://github.com/luochang212/dive-into-langgraph/blob/main/1.quickstart.ipynb) | 创建你的第一个 ReAct Agent |
+| 2 | [状态图](https://github.com/luochang212/dive-into-langgraph/blob/main/2.stategraph.ipynb) | 使用 StateGraph 创建工作流 |
+| 3 | [中间件](https://github.com/luochang212/dive-into-langgraph/blob/main/3.middleware.ipynb) | 使用自定义中间件实现四个功能：预算控制、消息截断、敏感词过滤、PII 检测 |
+| 4 | [人机交互](https://github.com/luochang212/dive-into-langgraph/blob/main/4.human_in_the_loop.ipynb) | 使用内置的 HITL 中间件实现人机交互 |
+| 5 | [记忆](https://github.com/luochang212/dive-into-langgraph/blob/main/5.memory.ipynb) | 创建短期记忆、长期记忆 |
+| 6 | [上下文工程](https://github.com/luochang212/dive-into-langgraph/blob/main/6.context.ipynb) | 使用 State、Store、Runtime 管理上下文 |
+| 7 | [MCP Server](https://github.com/luochang212/dive-into-langgraph/blob/main/7.mcp_server.ipynb) | 创建 MCP Server 并接入 LangGraph |
+| 8 | [监督者模式](https://github.com/luochang212/dive-into-langgraph/blob/main/8.supervisor.ipynb) | 用 tool-calling 实现监督者模式，附 langgraph-supervisor 简介 |
+| 9 | [并行](https://github.com/luochang212/dive-into-langgraph/blob/main/9.parallelization.ipynb) | 如何实现并发：节点并发、`@task` 装饰器、Map-reduce、Sub-graphs |
+| 10 | [RAG](https://github.com/luochang212/dive-into-langgraph/blob/main/10.rag.ipynb) | 三种方式实现 RAG：向量检索、关键词检索、混合检索 |
+| 11 | [网络搜索](https://github.com/luochang212/dive-into-langgraph/blob/main/11.web_search.ipynb) | 实现联网搜索：DashScope、Tavily、DDGS 和 Exa MCP |
+| 12 | [Deep Agents](https://github.com/luochang212/dive-into-langgraph/blob/main/12.deep_agents.ipynb) | 简单介绍 Deep Agents |
+| 13 | [Gradio APP](https://github.com/luochang212/dive-into-langgraph/blob/main/13.gradio_app.ipynb) | 基于 Gradio 开发流式对话智能体应用 |
+| 14 | [附录：调试页面](https://github.com/luochang212/dive-into-langgraph/blob/main/14.langgraph_cli.ipynb) | 介绍 langgraph-cli 提供的调试页面 |
 
 > \[!NOTE\]
 > 
@@ -132,9 +134,9 @@ langgraph dev
 
 [第 13 章](https://luochang212.github.io/dive-into-langgraph/gradio-app/) 开源了一个基于 Gradio + LangChain 实现的智能体应用，效果如下。你可以为这个应用添加更多功能，定制专属于你的智能体。
 
-![gradio_app](./app/images/gradio_app.webp)
+![gradio_app](https://github.com/luochang212/dive-into-langgraph/blob/main/app/images/gradio_app.webp)
 
-详见：[/app](./app/)
+详见：[应用目录](https://github.com/luochang212/dive-into-langgraph/tree/main/app)
 
 ## 六、延伸阅读
 
