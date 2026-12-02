@@ -3,6 +3,7 @@ MCP 配置
 """
 
 import os
+import sys
 
 
 def gen_abspath(base_path: str, rel_path: str) -> str:
@@ -17,7 +18,7 @@ def get_mcp_dict(base_path: str = "./") -> dict:
         # =============== 代码执行 MCP ===============
         # 🌟 stdio
         "code-execution:stdio": {
-            "command": "python",
+            "command": sys.executable,
             "args": [gen_abspath(base_path, "mcp/code_execution.py")],
             "transport": "stdio",
         },

@@ -32,11 +32,11 @@
 
 > \[!NOTE\]
 > 
-> 图表可视化、高德地图、文件系统 三个 MCP 默认关闭。如需开启，请在 [app.py](./app.py) 中解开注释。此外，高德地图开启前需要在 [高德开放平台](https://lbs.amap.com/api/mcp-server/create-project-and-key) 申请 `API_KEY` 并配置到 `.env` 文件。
+> MCP 默认关闭。图表可视化、高德地图和文件系统可通过 [app.py](./app.py) 创建应用配置时的 `MCPConfig.enabled` 启用。高德地图需要在 [高德开放平台](https://lbs.amap.com/api/mcp-server/create-project-and-key) 申请密钥并配置 `AMAP_API_KEY`。
 
 > \[!WARNING\]
 >
-> 本应用内置的 [代码执行 MCP](./mcp/code_execution.py) **没有沙箱**：Agent 生成的任意 Python 代码都会直接在本机运行。请只在本机或可信环境中使用；docker-compose 已默认将端口绑定到 `127.0.0.1`，请勿将容器直接暴露到公网。
+> 使用 `uv run app.py --enable-code-execution` 可显式开启 [代码执行 MCP](./mcp/code_execution.py)。该工具没有沙箱，模型生成的 Python 以应用进程权限在本机运行。仅在可信环境中启用。Docker Compose 默认只绑定到 `127.0.0.1`。
 
 <!-- ## 👷 技能 (Skills) -->
 
@@ -68,6 +68,8 @@ uv sync
 # 3. 使用 uv 运行应用
 uv run app.py
 ```
+
+要升级应用依赖，在 `app/` 下运行 `uv sync --upgrade --prerelease disallow`。
 
 ## 🐒 测试问题
 

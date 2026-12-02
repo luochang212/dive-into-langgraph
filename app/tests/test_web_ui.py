@@ -5,7 +5,7 @@ import unittest
 from utils import web_ui
 
 
-def _streaming_dummy(message, history):
+async def _streaming_dummy(message, history):
     yield "", history
 
 
@@ -72,6 +72,24 @@ class ButtonStateTests(unittest.TestCase):
         # 取消生成后输入框必须解锁
         self.assertTrue(msg_update["interactive"])
 
+    def test_stop_closes_only_pending_tools_from_current_turn(self):
+        older = {
+            "role": "assistant",
+            "content": "older",
+            "metadata": {"title": "old tool", "status": "pending"},
+        }
+        current = {
+            "role": "assistant",
+            "content": "input",
+            "metadata": {"title": "current tool", "status": "pending"},
+        }
+        history = [older, {"role": "user", "content": "new"}, current]
+        _, _, stopped, _ = web_ui._stop_generation(history)
+        self.assertEqual(stopped[0], older)
+        self.assertEqual(stopped[2]["metadata"]["status"], "done")
+        self.assertEqual(stopped[2]["metadata"]["log"], "已中止")
+        self.assertEqual(current["metadata"]["status"], "pending")
+
     def test_stop_generation_does_not_clear_text_that_mentions_typing_indicator(self):
         _, _, history, _ = web_ui._stop_generation(
             [
@@ -100,59 +118,39 @@ class CreateUiTests(unittest.TestCase):
         self.assertFalse(stop_button.visible)
         self.assertEqual(stop_button.variant, "stop")
 
-    def test_stop_button_cancels_enter_and_click_generation_events(self):
+    def test_send_events_share_one_cancellable_generation(self):
         ui = _create_test_ui(self)
-
-        chatbot = _blocks_by_type(ui, "Chatbot")[0]
         textbox = _blocks_by_type(ui, "Textbox")[0]
-        buttons = _blocks_by_type(ui, "Button")
-        button_values = [button.value for button in buttons]
-        self.assertIn("发送", button_values)
-        self.assertIn("中止", button_values)
-
-        send_button = next(button for button in buttons if button.value == "发送")
-        stop_button = next(button for button in buttons if button.value == "中止")
-
-        generation_fn_indices = {
-            index
-            for index, fn in ui.fns.items()
-            if getattr(fn, "targets", None) == [(None, "then")]
-            and [component._id for component in fn.inputs] == [textbox._id, chatbot._id]
-            and [component._id for component in fn.outputs] == [textbox._id, chatbot._id]
-        }
-        self.assertEqual(len(generation_fn_indices), 2)
-
-        # 生成事件不设全局并发上限（多用户不应互相排队）
-        for index in generation_fn_indices:
-            self.assertIsNone(ui.fns[index].concurrency_limit)
-
-        # 每条生成链路在生成前后各有一个输入框锁定/解锁监听器（共 2 链路 × 2）
-        msg_lock_events = [
+        send_button, stop_button = _blocks_by_type(ui, "Button")
+        generation = next(
             fn
             for fn in ui.fns.values()
-            if getattr(fn, "targets", None) == [(None, "then")]
-            and [component._id for component in fn.inputs] == []
-            and [component._id for component in fn.outputs] == [textbox._id]
-        ]
-        self.assertEqual(len(msg_lock_events), 4)
+            if set(fn.targets) == {(textbox._id, "submit"), (send_button._id, "click")}
+        )
+        self.assertEqual(generation.trigger_mode, "once")
+        self.assertIsNone(generation.concurrency_limit)
+        self.assertTrue(
+            any(
+                fn.targets == [(stop_button._id, "click")] and fn.cancels == [generation._id]
+                for fn in ui.fns.values()
+            )
+        )
 
-        stop_state_events = [
-            fn
-            for fn in ui.fns.values()
-            if getattr(fn, "targets", None) == [(stop_button._id, "click")]
-            and [component._id for component in fn.inputs] == [chatbot._id]
-            and [component._id for component in fn.outputs]
-            == [send_button._id, stop_button._id, chatbot._id, textbox._id]
-        ]
-        self.assertEqual(len(stop_state_events), 1)
+    def test_stream_locks_input_and_restores_controls_on_completion(self):
+        ui = _create_test_ui(self)
+        generation = next(fn for fn in ui.fns.values() if len(fn.targets) == 2)
 
-        stop_cancel_events = [
-            fn
-            for fn in ui.fns.values()
-            if getattr(fn, "targets", None) == [(stop_button._id, "click")]
-            and set(getattr(fn, "cancels", [])) == generation_fn_indices
-        ]
-        self.assertEqual(len(stop_cancel_events), 1)
+        async def collect():
+            return [update async for update in generation.fn("hello", [])]
+
+        locked, reply = asyncio.run(collect())
+        self.assertFalse(locked[0]["interactive"])
+        self.assertTrue(locked[3]["visible"])
+        self.assertEqual(reply[0]["value"], "")
+        cleanup = next(fn for fn in ui.fns.values() if fn.trigger_after == generation._id)
+        _, stop, _, textbox = cleanup.fn(reply[1])
+        self.assertTrue(textbox["interactive"])
+        self.assertFalse(stop["visible"])
 
 
 if __name__ == "__main__":

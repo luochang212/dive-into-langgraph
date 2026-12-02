@@ -1,11 +1,14 @@
 import asyncio
+from copy import deepcopy
 import unittest
 from unittest.mock import patch
+
+from gradio import Chatbot
+from langchain_core.messages import AIMessage, AIMessageChunk, ToolMessage
 
 import app as app_module
 from app import AppConfig, LLMConfig, make_generate_response
 from tools.tool_runtime import ToolSchema
-from utils.tool_view import format_tool_call, format_tool_result
 
 
 class ServiceThatShouldNotStart:
@@ -34,18 +37,12 @@ class StaticAgentService:
 
 
 class FailingAgentService:
-    llm = None
+    @property
+    def llm(self):
+        raise AssertionError("error handling should not request a model")
 
     async def get_agent(self):
         raise RuntimeError("agent init failed")
-
-
-class AsyncSummaryLLM:
-    def invoke(self, prompt):
-        raise AssertionError("sync invoke should not be called from async response path")
-
-    async def ainvoke(self, prompt):
-        return "async summary"
 
 
 class V2StreamingAgent:
@@ -159,76 +156,77 @@ class GenerateResponseTests(unittest.IsolatedAsyncioTestCase):
         self.assertLess(final.index("</details>"), final.index("这是答案"))
         self.assertNotIn(app_module.TYPING_INDICATOR_HTML, final)
 
-    async def test_stream_events_tool_block_survives_later_reasoning(self):
+    async def test_stream_events_keeps_text_in_same_chunk_as_reasoning(self):
+        token = AIMessageChunk(content="答案", additional_kwargs={"reasoning_content": "思考"})
         history = [{"role": "assistant", "content": app_module.TYPING_INDICATOR_HTML}]
+        await self._stream_script(
+            [{"type": "messages", "data": (token, {"langgraph_node": "model"})}], history
+        )
+        self.assertIn("思考", history[0]["content"])
+        self.assertTrue(history[0]["content"].endswith("答案"))
+
+    async def test_parallel_tool_panels_match_results_and_survive_gradio_roundtrip(self):
+        history = [
+            {"role": "user", "content": "Calculate"},
+            {"role": "assistant", "content": app_module.TYPING_INDICATOR_HTML},
+        ]
+        calls = AIMessage(
+            content="",
+            tool_calls=[
+                {"id": "first", "name": "calculator", "args": {"expression": "2+2"}},
+                {"id": "second", "name": "calculator", "args": {"expression": "1/0"}},
+            ],
+        )
+        first = ToolMessage(content="4", tool_call_id="first")
+        second = ToolMessage(content="Cannot divide by zero", tool_call_id="second", status="error")
         parts = [
             {
                 "type": "messages",
-                "ns": (),
-                "data": (_reasoning_token("第一段思考"), {"langgraph_node": "model"}),
+                "data": (_reasoning_token("准备计算"), {"langgraph_node": "model"}),
             },
-            {
-                "type": "values",
-                "ns": (),
-                "data": {
-                    "messages": [
-                        type(
-                            "Message",
-                            (),
-                            {"tool_calls": [{"name": "calculator", "args": {"a": 1}}]},
-                        )()
-                    ]
-                },
-            },
-            {
-                "type": "messages",
-                "ns": (),
-                "data": (_content_token("中间正文"), {"langgraph_node": "model"}),
-            },
-            {
-                "type": "messages",
-                "ns": (),
-                "data": (_reasoning_token("第二段思考"), {"langgraph_node": "model"}),
-            },
-            {
-                "type": "messages",
-                "ns": (),
-                "data": (_content_token("结尾"), {"langgraph_node": "model"}),
-            },
+            {"type": "values", "data": {"messages": [calls]}},
+            {"type": "values", "data": {"messages": [calls]}},
+            {"type": "messages", "data": (second, {"langgraph_node": "tools"})},
+            {"type": "values", "data": {"messages": [calls, first, second]}},
+            {"type": "messages", "data": (_content_token("计算结束"), {"langgraph_node": "model"})},
+        ]
+        agent = ScriptedV2Agent(parts)
+        snapshots = [
+            deepcopy(update)
+            async for _, update in app_module._stream_events(
+                agent, [], history, ToolSchema(base_url="", api_key="", model="test")
+            )
         ]
 
-        await self._stream_script(parts, history)
-
-        final = history[-1]["content"]
-        # 顺序：思考块1 → 工具调用块 → 正文 → 思考块2 → 结尾
-        # 第二段思考必须开新块，且不能把工具块切掉
-        self.assertIn("tool-call-details", final)
+        self.assertIn("准备计算", history[1]["content"])
+        panels = history[2:4]
+        self.assertEqual([panel["metadata"]["id"] for panel in panels], ["first", "second"])
         self.assertEqual(
-            [
-                final.index("第一段思考"),
-                final.index("tool-call-details"),
-                final.index("中间正文"),
-                final.index("第二段思考"),
-                final.index("结尾"),
-            ],
-            sorted(
-                [
-                    final.index("第一段思考"),
-                    final.index("tool-call-details"),
-                    final.index("中间正文"),
-                    final.index("第二段思考"),
-                    final.index("结尾"),
-                ]
-            ),
+            [panel["metadata"]["status"] for panel in snapshots[1][2:4]], ["pending"] * 2
         )
-        self.assertEqual(final.count('<details class="think-result-details">'), 2)
+        self.assertEqual([panel["metadata"]["log"] for panel in panels], ["已完成", "执行失败"])
+        self.assertTrue(all(panel["metadata"]["duration"] >= 0 for panel in panels))
+        self.assertIn("4", panels[0]["content"])
+        self.assertNotIn("Cannot divide", panels[0]["content"])
+        self.assertEqual(panels[1]["content"].count("Cannot divide by zero"), 1)
+        self.assertEqual(history[4]["content"], "计算结束")
+
+        chatbot = Chatbot()
+        normalized = chatbot.preprocess(chatbot.postprocess(history))
+        self.assertEqual(normalized[2]["metadata"]["id"], "first")
+        messages = app_module.build_llm_messages(normalized)
+        self.assertEqual(messages[0], {"role": "user", "content": "Calculate"})
+        self.assertEqual(set(messages[1]), {"role", "content"})
+        self.assertNotIn("准备计算", messages[1]["content"])
+        self.assertIn('tool_return name="calculator"', messages[1]["content"])
+        self.assertTrue(messages[1]["content"].endswith("计算结束"))
 
     def test_build_llm_messages_cleans_assistant_tool_html(self):
         tool_html = (
             "before\n"
-            + format_tool_call("calculator", {"expression": "1+1"})
+            + '<details class="tool-call-details"><code>calculator</code><pre>1+1</pre></details>\n'
             + "between\n"
-            + format_tool_result("calculator", "2")
+            + '<details class="tool-result-details"><code>calculator</code><pre>2</pre></details>'
             + "after"
         )
         history = [
@@ -271,14 +269,6 @@ class GenerateResponseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(message, "")
         self.assertEqual(updated_history, [])
         self.assertEqual(history, [])
-
-    async def test_summarize_error_uses_async_llm_call(self):
-        summary = await app_module._summarize_error(
-            AsyncSummaryLLM(),
-            RuntimeError("agent init failed"),
-        )
-
-        self.assertIn("async summary", summary)
 
     async def test_user_message_and_typing_indicator_are_yielded_before_agent_startup(self):
         history = []
@@ -327,7 +317,7 @@ class GenerateResponseTests(unittest.IsolatedAsyncioTestCase):
             AppConfig(),
         )
 
-        with patch("builtins.print"):
+        with self.assertLogs("app", level="ERROR") as logs:
             response = generate_response("hello", history)
             message, updated_history = await anext(response)
             self.assertEqual(message, "")
@@ -344,7 +334,9 @@ class GenerateResponseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(history[0], {"role": "user", "content": "hello"})
         self.assertEqual(history[1]["role"], "assistant")
         self.assertNotIn("typing-indicator", history[1]["content"])
-        self.assertIn("agent init failed", history[1]["content"])
+        self.assertNotIn("agent init failed", history[1]["content"])
+        self.assertIn("生成失败", history[1]["content"])
+        self.assertIn("agent init failed", logs.output[0])
 
     async def test_generation_cancellation_clears_typing_indicator_and_reraises(self):
         history = []
@@ -374,7 +366,9 @@ class GenerateResponseTests(unittest.IsolatedAsyncioTestCase):
         self,
     ):
         captured = {}
-        tool_html = format_tool_result("calculator", "2")
+        tool_html = (
+            '<details class="tool-result-details"><code>calculator</code><pre>2</pre></details>'
+        )
         history = [
             {"role": "user", "content": "first"},
             {"role": "assistant", "content": tool_html},

@@ -7,7 +7,8 @@ from __future__ import annotations
 import asyncio
 import os
 import textwrap
-import traceback
+from time import monotonic
+import logging
 import uuid
 import argparse
 from dataclasses import dataclass, field
@@ -24,6 +25,7 @@ from langchain.agents.middleware import (
 
 # `langchain.mcp` ships in the stable package but remains a Beta namespace.
 from langchain.mcp import MCPAdapter
+from langchain.messages import ToolMessage
 from langchain.tools import ToolRuntime, tool
 from langchain_deepseek import ChatDeepSeek
 
@@ -35,10 +37,11 @@ from tools.tool_sci import calculator
 from tools.tool_search import dashscope_search
 from utils.remove_html import get_cleaned_text
 from utils.think_view import format_think_result
-from utils.tool_view import format_tool_call, format_tool_result
+from utils.tool_view import close_pending_tool_panels, format_tool_payload
 from utils.web_ui import create_ui, custom_css, theme
 
 load_dotenv()
+logger = logging.getLogger(__name__)
 
 TYPING_INDICATOR_HTML = (
     '<span class="typing-indicator" aria-label="AI 正在回复">'
@@ -150,17 +153,7 @@ class LLMConfig:
 class MCPConfig:
     """MCP 服务配置"""
 
-    # 开启的 MCP 服务名称集合
-    enabled: frozenset = field(
-        default_factory=lambda: frozenset(
-            {
-                "code-execution:stdio",
-                # "antv-chart:stdio",
-                # "filesystem:stdio",
-                # "amap-maps:http",
-            }
-        )
-    )
+    enabled: frozenset[str] = field(default_factory=frozenset)
     base_path: str = "./"
 
     def get_active_dict(self) -> dict:
@@ -340,38 +333,14 @@ def _get_greeting(service: AgentService) -> str:
         return "你好！我是你的智能助手。\n请问有什么可以帮你的吗？"
 
 
-async def _summarize_error(llm: ChatDeepSeek | None, err: BaseException, limit: int = 500) -> str:
-    """用 LLM 总结错误，失败时降级输出原始日志"""
-    full_trace = "".join(traceback.format_exception(type(err), err, err.__traceback__))
-    full_trace = full_trace[-5000:]  # 避免过长
-
-    if llm is not None:
-        try:
-            abstract = await llm.ainvoke(
-                "\n".join(
-                    [
-                        full_trace,
-                        "---",
-                        "以上是 LangChain Agent 的报错信息，请简述报错原因：",
-                    ]
-                )
-            )
-            content = getattr(abstract, "content", abstract)
-            return f"\n ⚠️ 发生错误，以下是摘要信息：\n{content}"
-        except Exception:
-            pass
-    return f"\n ⚠️ 发生错误，以下是原始日志：\n{full_trace[:limit]}"
-
-
 async def _stream_events(
     agent: Any,
     messages: List[Dict],
-    history: List[Dict[str, str]],
+    history: List[Dict[str, Any]],
     tool_context: ToolSchema,
-) -> AsyncIterator[Tuple[str, List[Dict[str, str]]]]:
+) -> AsyncIterator[Tuple[str, List[Dict[str, Any]]]]:
     """处理 Agent 事件流，更新 history 并逐步 yield"""
-    # 需要跳过输出的子 Agent 名称（避免与主流输出重复）
-    SKIP_SUBAGENTS = {"subagent_search_brief"}
+    tool_panels: dict[str, tuple[dict[str, Any], float, str]] = {}
 
     # 流式思考块状态：start 为 None 表示当前没有打开的思考块。
     # 思考内容在 history 中渲染为 <details> 折叠块（默认折叠、点击展开），
@@ -385,6 +354,22 @@ async def _stream_events(
     def clear_typing_indicator() -> None:
         if history[-1]["content"] == TYPING_INDICATOR_HTML:
             history[-1]["content"] = ""
+
+    def complete_tool_panel(result: ToolMessage) -> bool:
+        entry = tool_panels.get(result.tool_call_id)
+        if entry is None:
+            return False
+        panel, started, name = entry
+        metadata = panel["metadata"]
+        if metadata["status"] != "pending":
+            return False
+        panel["content"] += "\n\n" + format_tool_payload("tool_return", name, result.content)
+        metadata.update(
+            status="done",
+            log="执行失败" if result.status == "error" else "已完成",
+            duration=monotonic() - started,
+        )
+        return True
 
     async for part in agent.astream(
         {"messages": messages},
@@ -414,19 +399,14 @@ async def _stream_events(
                         : think_state["start"]
                     ] + format_think_result(think_state["buffer"])
                     yield "", history
-                elif token.content:
+                if token.content:
                     think_state["start"] = None
                     clear_typing_indicator()
                     history[-1]["content"] += token.content
                     yield "", history
 
-            elif node == "tools":
-                if token.name in SKIP_SUBAGENTS:
-                    continue
-                if token.content:
-                    invalidate_think_block()
-                    clear_typing_indicator()
-                    history[-1]["content"] += format_tool_result(token.name, token.content)
+            elif isinstance(token, ToolMessage):
+                if complete_tool_panel(token):
                     yield "", history
 
         elif mode == "values":
@@ -434,13 +414,33 @@ async def _stream_events(
             state_msgs = payload.get("messages") if isinstance(payload, dict) else None
             if not state_msgs:
                 continue
-            tool_calls = getattr(state_msgs[-1], "tool_calls", None)
-            if tool_calls:
+
+            changed = False
+            for call in getattr(state_msgs[-1], "tool_calls", ()):
+                call_id = call.get("id")
+                if not call_id or call_id in tool_panels:
+                    continue
+                name = call.get("name") or "unknown"
+                panel = {
+                    "role": "assistant",
+                    "content": format_tool_payload("tool_call", name, call.get("args") or {}),
+                    "metadata": {"id": call_id, "title": f"调用工具 · {name}", "status": "pending"},
+                }
                 clear_typing_indicator()
-                history[-1]["content"] += "".join(
-                    format_tool_call(tc.get("name") or "unknown", tc.get("args") or {})
-                    for tc in tool_calls
-                )
+                if history[-1]["content"]:
+                    history.append({"role": "assistant", "content": ""})
+                history.insert(len(history) - 1, panel)
+                tool_panels[call_id] = panel, monotonic(), name
+                changed = True
+
+            # Some tools update state via Command. Their ToolMessage may only be
+            # visible here, and a snapshot can repeat messages already streamed.
+            for state_message in reversed(state_msgs):
+                if not isinstance(state_message, ToolMessage):
+                    break
+                if complete_tool_panel(state_message):
+                    changed = True
+            if changed:
                 yield "", history
 
 
@@ -477,12 +477,27 @@ def build_llm_messages(history: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Build a clean, non-mutating message history for the LangChain agent."""
     messages: List[Dict[str, Any]] = []
     for message in history:
-        copied = dict(message)
-        copied["content"] = _message_content_for_llm(
-            str(copied.get("role", "")),
-            copied.get("content"),
-        )
-        messages.append(copied)
+        role = message["role"]
+        content = message["content"]
+        metadata = message.get("metadata") or {}
+        if not metadata.get("title"):
+            content = _message_content_for_llm(role, content)
+        if isinstance(content, list) and all(
+            isinstance(block, dict) and block.get("type") == "text" for block in content
+        ):
+            content = "\n\n".join(block["text"] for block in content)
+        if not content:
+            continue
+        if (
+            role == "assistant"
+            and messages
+            and messages[-1]["role"] == role
+            and isinstance(messages[-1]["content"], str)
+            and isinstance(content, str)
+        ):
+            messages[-1]["content"] += "\n\n" + content
+        else:
+            messages.append({"role": role, "content": content})
     return messages
 
 
@@ -499,8 +514,8 @@ def make_generate_response(service: AgentService, config: AppConfig):
 
     async def generate_response(
         message: str,
-        history: List[Dict[str, str]],
-    ) -> AsyncIterator[Tuple[str, List[Dict[str, str]]]]:
+        history: List[Dict[str, Any]],
+    ) -> AsyncIterator[Tuple[str, List[Dict[str, Any]]]]:
         if not message or not message.strip():
             yield "", history
             return
@@ -520,24 +535,21 @@ def make_generate_response(service: AgentService, config: AppConfig):
             async for update in _stream_events(agent, messages, history, tool_context):
                 yield update
         except asyncio.CancelledError:
+            close_pending_tool_panels(history, "已中止")
             if history[-1]["content"] == TYPING_INDICATOR_HTML:
                 history[-1]["content"] = ""
             raise
-        except Exception as err:
-            print(f"发生错误: {err}")
-            try:
-                error_llm = service.llm
-            except Exception:
-                error_llm = None
+        except Exception:
+            close_pending_tool_panels(history, "执行中断")
+            logger.exception("Agent generation failed")
             if history[-1]["content"] == TYPING_INDICATOR_HTML:
                 history[-1]["content"] = ""
-            history[-1]["content"] += await _summarize_error(error_llm, err)
+            history[-1]["content"] += "\n⚠️ 生成失败。请检查服务配置后重试。"
             yield "", history
 
-        cleared_typing_indicator = history[-1]["content"] == TYPING_INDICATOR_HTML
-        if cleared_typing_indicator:
+        close_pending_tool_panels(history, "未返回结果")
+        if history[-1]["content"] == TYPING_INDICATOR_HTML:
             history[-1]["content"] = ""
-            yield "", history
 
         yield "", history
 
@@ -559,11 +571,20 @@ def main() -> None:
         choices=["dashscope", "ark", "ollama"],
         help="LLM 提供商",
     )
+    parser.add_argument(
+        "--enable-code-execution",
+        action="store_true",
+        help="启用无沙箱的本地 Python 执行工具",
+    )
     args = parser.parse_args()
 
     config = AppConfig(
         llm=LLMConfig.from_env(args.provider),
-        mcp=MCPConfig(),
+        mcp=MCPConfig(
+            enabled=frozenset({"code-execution:stdio"})
+            if args.enable_code_execution
+            else frozenset()
+        ),
     )
     service = AgentService(config)
 
@@ -577,6 +598,7 @@ def main() -> None:
         server_name=args.host,
         server_port=args.port,
         share=False,
+        footer_links=[],
         theme=theme,
         css=custom_css,
     )

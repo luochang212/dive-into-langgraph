@@ -9,6 +9,9 @@ class NamedTool:
 
 
 class AgentServiceToolTests(unittest.TestCase):
+    def test_mcp_defaults_to_no_active_tools(self):
+        self.assertEqual(MCPConfig().get_active_dict(), {})
+
     def _service_for_provider(self, provider):
         service = AgentService(
             AppConfig(

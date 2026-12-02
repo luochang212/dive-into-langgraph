@@ -32,9 +32,11 @@
 
 > \[!NOTE\]
 >
-> - The **Chart visualization** and **Filesystem** MCPs are disabled by default. Before starting them, you need to install packages via `npx`. I’m not confident about typical network speeds in China and worry the startup time could be too long, so they’re kept off. If you want to use them, uncomment the `stdio` sections for both in [app.py](../app.py). After uncommenting, a long first startup is normal—please be patient.
-> - The **AMap** MCP is also disabled by default because it requires an `API_KEY` from the [AMap Open Platform](https://lbs.amap.com/api/mcp-server/create-project-and-key). Put the `API_KEY` in the `.env` file, then uncomment the corresponding part in `app.py` to run it.
-> - `stdio` is ultimately a stopgap. For a long-running background service, `http` (Streamable HTTP) is recommended. Although `http` requires an extra port for `app.py`, it has lower latency and higher efficiency.
+> MCP tools are off by default. To enable charts, AMap, or filesystem tools, set `MCPConfig.enabled` when building the app configuration in [app.py](../app.py). AMap requires an `AMAP_API_KEY` from the [AMap Open Platform](https://lbs.amap.com/api/mcp-server/create-project-and-key).
+
+> \[!WARNING\]
+>
+> Run `uv run app.py --enable-code-execution` to enable the code execution MCP. It runs model-generated Python locally with the application's permissions, without a sandbox. Enable it only in a trusted environment. Docker Compose binds to `127.0.0.1` by default.
 
 <!-- ## 👷 Skills -->
 
@@ -66,6 +68,8 @@ uv sync
 # 3. Run the app with uv
 uv run app.py
 ```
+
+To upgrade the app to the latest compatible stable dependencies, run `uv sync --upgrade --prerelease disallow` from `app/`.
 
 ## 🐒 Test Questions
 
