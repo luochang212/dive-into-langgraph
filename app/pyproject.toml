@@ -27,6 +27,7 @@ dev = [
 pythonpath = ["."]
 
 [tool.uv]
+prerelease = "disallow"
 
 [[tool.uv.index]]
 url = "https://mirrors.cloud.tencent.com/pypi/simple/"
