@@ -1,33 +1,37 @@
 #!/bin/bash
 # 将 Jupyter notebooks 转换为 markdown 格式
 
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-# 默认转换的笔记本文件（按顺序）
-DEFAULT_NOTEBOOKS=(
-    "1.quickstart.ipynb"
-    "2.stategraph.ipynb"
-    "3.middleware.ipynb"
-    "4.human_in_the_loop.ipynb"
-    "5.memory.ipynb"
-    "6.context.ipynb"
-    "7.mcp_server.ipynb"
-    "8.supervisor.ipynb"
-    "9.parallelization.ipynb"
-    "10.rag.ipynb"
-    "11.web_search.ipynb"
-)
+set -euo pipefail
 
-if [ "$#" -gt 0 ]; then
-    NOTEBOOKS=("$@")
-else
-    NOTEBOOKS=("${DEFAULT_NOTEBOOKS[@]}")
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+cd "$SCRIPT_DIR"
+SKILL_DIR="$SCRIPT_DIR/skills/dive-into-langgraph"
+REFERENCES="$SKILL_DIR/references"
+OUTPUT_DIR=$(mktemp -d)
+trap 'rm -rf "$OUTPUT_DIR"' EXIT
+
+CHECK=0
+if [ "${1:-}" = "--check" ]; then
+    CHECK=1
+    shift
+    if [ "$#" -gt 0 ]; then
+        echo "--check compares the full Skill" >&2
+        exit 2
+    fi
 fi
 
-PROJECT_ROOT="$SCRIPT_DIR"
-OUTPUT_DIR="$PROJECT_ROOT/skills/dive-into-langgraph/references"
-
-# 清理旧的输出（可选）
-# rm -rf "$OUTPUT_DIR"/*.md "$OUTPUT_DIR"/*_files 2>/dev/null
+# Skill navigation defines the published subset of the book.
+NOTEBOOKS=("$@")
+if [ "$#" -eq 0 ]; then
+    NOTEBOOKS=()
+    while IFS= read -r nb; do
+        NOTEBOOKS+=("$nb")
+    done < <(sed -nE 's|.*\(references/([0-9]+\.[a-z_]+)\.md\).*|\1.ipynb|p' "$SKILL_DIR/SKILL.md")
+    if [ "${#NOTEBOOKS[@]}" -eq 0 ]; then
+        echo "No reference links in SKILL.md" >&2
+        exit 1
+    fi
+fi
 
 # 转换单个 notebook 并处理图片引用
 convert_notebook() {
@@ -39,7 +43,7 @@ convert_notebook() {
     echo "转换: $(basename "$nb_path") -> ${filename}.md"
 
     # 先用默认方式转换（会生成 *_files 文件夹）
-    if uv run jupyter nbconvert \
+    if uv run --locked jupyter nbconvert \
         --to markdown \
         --output-dir "$OUTPUT_DIR" \
         --output "${filename}.md" \
@@ -51,39 +55,27 @@ convert_notebook() {
     fi
 
     # 将图片引用替换为注释（Bash 实现）
-    if [ -f "$output_file" ]; then
-        # 匹配 ![alt](xxx_files/image.png) 格式，替换为 <!-- IMAGE: xxx/image.png -->
-        perl -pi -e 's/!\[[^]]*\]\((.+?)_files\/([^)]+)\)/<!-- IMAGE: $1\/$2 -->/g' "$output_file"
-        # 只清理行尾和 EOF，不对脱离 notebook 单元格的代码块重新格式化
-        perl -0777 -pi -e 's/[ \t]+$//mg; s/\n+\z/\n/' "$output_file"
+    test -s "$output_file"
+    # 匹配 ![alt](xxx_files/image.png) 格式，替换为 <!-- IMAGE: xxx/image.png -->
+    perl -pi -e 's/!\[[^]]*\]\((.+?)_files\/([^)]+)\)/<!-- IMAGE: $1\/$2 -->/g' "$output_file"
+    # 只清理行尾和 EOF，不对脱离 notebook 单元格的代码块重新格式化
+    perl -0777 -pi -e 's/[ \t]+$//mg; s/\n+\z/\n/' "$output_file"
+}
+
+for nb in "${NOTEBOOKS[@]}"; do
+    if [ ! -f "$nb" ]; then
+        echo "Missing notebook: $nb" >&2
+        exit 1
     fi
-}
+    convert_notebook "$nb"
+done
 
-# 主流程
-main() {
-    # 确保输出目录存在
-    mkdir -p "$OUTPUT_DIR"
-
-    # 转换每个 notebook
-    for nb in "${NOTEBOOKS[@]}"; do
-        nb_path="$PROJECT_ROOT/$nb"
-
-        # 检查文件是否存在
-        if [ ! -f "$nb_path" ]; then
-            echo "⚠️  $nb 不存在，跳过"
-            continue
-        fi
-
-        convert_notebook "$nb_path" || exit 1
-    done
-
-    # 删除转换时生成的 *_files 文件夹
-    echo
-    echo "清理 *_files 文件夹..."
-    find "$OUTPUT_DIR" -maxdepth 1 -type d -name '*_files' -exec rm -rf -- {} +
-    echo "  ✅ 已删除所有 *_files 文件夹"
-
-    echo "🎉 全部完成! 输出目录: $OUTPUT_DIR"
-}
-
-main "$@"
+# Only publish Markdown. nbconvert image directories stay in the temporary directory.
+mkdir "$OUTPUT_DIR/references"
+mv "$OUTPUT_DIR"/*.md "$OUTPUT_DIR/references/"
+if [ "$CHECK" -eq 1 ]; then
+    diff -qr "$REFERENCES" "$OUTPUT_DIR/references"
+else
+    mkdir -p "$REFERENCES"
+    cp "$OUTPUT_DIR/references/"*.md "$REFERENCES/"
+fi

@@ -1,3 +1,5 @@
+> Historical checkpoint. Commit `1d6e8ba` restored earlier tutorial content after this change. Tasks 3.1, 3.4, 3.5 and 8.2 no longer describe the current tutorial. See the [repository review](../../../docs/review-2026-12-15.md).
+
 ## 1. Reconcile Baseline and Official Evidence
 
 - [x] 1.1 Inspect the dirty worktree, map every existing modernization edit to this change, and verify no unrelated user change is overwritten with `git diff --stat` and targeted diffs

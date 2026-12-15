@@ -14,7 +14,7 @@ LangGraph 是由 LangChain 团队开发的开源 Agent 框架。v1.0 是稳定�
 
 ## 安装依赖
 
-在本仓库中同步全部依赖：
+离线引用覆盖第 1–11 章。仅安装 Skill 即可查阅，无需同步依赖。运行示例时，请先克隆[完整仓库](https://github.com/luochang212/dive-into-langgraph)，在含有 `pyproject.toml` 和 `uv.lock` 的仓库根目录执行：
 
 ```bash
 uv sync
@@ -38,7 +38,7 @@ ARK_API_KEY=your_api_key_here
 # 或者其他模型供应商...
 ```
 
-请将环境变量添加到 `.env` 文件，并填入你的 API key。
+请将环境变量添加到完整仓库根目录的 `.env` 文件，并填入你的 API key。
 
 ## 章节概览
 

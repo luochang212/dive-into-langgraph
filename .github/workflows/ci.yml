@@ -73,6 +73,9 @@ jobs:
       - name: Test tutorial behavior
         run: uv run python -m unittest discover -s tests
 
+      - name: Verify generated Skill references
+        run: ./create_references.sh --check
+
   docs:
     runs-on: ubuntu-latest
     steps:
@@ -84,6 +87,13 @@ jobs:
 
       - name: Build docs
         run: npx --yes mystmd build --html --ci
+        env:
+          BASE_URL: /dive-into-langgraph
+
+      - uses: actions/upload-pages-artifact@v5
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          path: _build/html
 
   skills-branch:
     # `skills-only` is what `npx skills add` clones, so an unsynced skill change
@@ -99,3 +109,18 @@ jobs:
 
       - name: Check skills-only is in sync
         run: ./scripts/sync_skills_branch.sh --check
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [quality, app, notebooks, docs]
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
