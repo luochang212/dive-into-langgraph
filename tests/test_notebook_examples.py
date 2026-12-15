@@ -85,3 +85,29 @@ class MCPNotebookExampleTests(unittest.IsolatedAsyncioTestCase):
         exec(compile(ast.Module(body=nodes, type_ignores=[]), str(notebook), "exec"), scope)
         result = await scope["use_mcp"]({}, "math")
         self.assertEqual([block["text"] for block in result], ["96"])
+
+
+class RerankTests(unittest.TestCase):
+    def test_limit_is_enforced_after_filtering_and_deduplication(self):
+        import random
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+
+        notebook = ROOT / "10.rag.ipynb"
+        definition = next(
+            node
+            for node in notebook_nodes(notebook, "def get_relevant_texts(")
+            if isinstance(node, ast.FunctionDef) and node.name == "get_relevant_texts"
+        )
+        agent = Mock()
+        agent.invoke.return_value = {
+            "structured_response": SimpleNamespace(indices=[-1, 0, 0, 1, 2, 3])
+        }
+        scope = dict(
+            random=random, create_agent=Mock(return_value=agent), llm=None, ReRankOutput=None
+        )
+        exec(compile(ast.Module(body=[definition], type_ignores=[]), str(notebook), "exec"), scope)
+        for limit in (-1, 0, 1, 2, 6):
+            result = scope["get_relevant_texts"]("q", ["a", "b"], ["c", "d"], limit)
+            self.assertEqual(len(set(result)), min(max(limit, 0), 4))
+            self.assertEqual(len(result), len(set(result)))

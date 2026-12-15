@@ -21,5 +21,5 @@ lsof -i :8001
 终止后台任务：
 
 ```bash
-pkill -f supervisord
+uv run supervisorctl -c ./mcp_supervisor.conf shutdown
 ```
