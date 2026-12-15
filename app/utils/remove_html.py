@@ -16,7 +16,7 @@ from typing import Final
 def _compile_details_block_re(details_class: str) -> re.Pattern[str]:
     safe = re.escape(details_class)
     return re.compile(
-        rf'<details\s+class="{safe}"[\s\S]*?</details>\s*',
+        rf'<details\s+class="{safe}"[\s\S]*?</details>(?:\r?\n\r?\n)?',
         re.IGNORECASE,
     )
 
@@ -41,21 +41,18 @@ def get_cleaned_text(
     think_details_class: str = "think-result-details",
     tool_details_class: str = "tool-result-details",
     tool_call_details_class: str = "tool-call-details",
-    decode_escaped_newlines: bool = True,
     include_tool_name: bool = True,
 ) -> str:
     if not text:
         return ""
 
-    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
-    if decode_escaped_newlines:
-        normalized = normalized.replace("\\n", "\n")
-
     think_details_re = _compile_details_block_re(think_details_class)
     tool_details_re = _compile_details_block_re(tool_details_class)
     tool_call_details_re = _compile_details_block_re(tool_call_details_class)
 
-    without_think = think_details_re.sub("", normalized)
+    without_think = think_details_re.sub("", text)
+    if not tool_details_re.search(without_think) and not tool_call_details_re.search(without_think):
+        return without_think
 
     def _fence_for(text: str) -> str:
         max_run = 0

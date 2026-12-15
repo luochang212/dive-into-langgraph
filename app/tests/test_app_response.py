@@ -277,7 +277,6 @@ class GenerateResponseTests(unittest.IsolatedAsyncioTestCase):
 
         response = generate_response("hello", history)
         message, updated_history = await anext(response)
-        await response.aclose()
 
         self.assertEqual(message, "")
         self.assertIs(updated_history, history)
@@ -285,6 +284,8 @@ class GenerateResponseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(history[0], {"role": "user", "content": "hello"})
         self.assertEqual(history[1]["role"], "assistant")
         self.assertIn("typing-indicator", history[1]["content"])
+        await response.aclose()
+        self.assertEqual(history[1]["content"], "")
 
     async def test_tool_context_uses_configured_model(self):
         captured = {}

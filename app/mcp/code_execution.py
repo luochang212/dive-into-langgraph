@@ -9,6 +9,7 @@ import textwrap
 import os
 
 from fastmcp import FastMCP
+from fastmcp.exceptions import ToolError
 
 
 # 代码执行工具
@@ -53,19 +54,13 @@ def execute_python(code: str) -> str:
         stdout = result.stdout.strip()
         stderr = result.stderr.strip()
 
-        if stderr:
-            # 同时有 stderr 和 stdout 时都返回，避免只报错丢失正常输出
-            if stdout:
-                return f"Error:\n{stderr}\n\nStdout:\n{stdout}"
-            return f"Error:\n{stderr}"
+        output = "\n".join(part for part in (stdout, stderr) if part)
+        if result.returncode:
+            raise ToolError(f"Python exited with code {result.returncode}\n{output}".strip())
+        return output or "Execution finished (no output)"
 
-        return stdout if stdout else "Execution finished (no output)"
-
-    except subprocess.TimeoutExpired:
-        return "Error: Execution timed out"
-
-    except Exception as e:
-        return f"Error: {e}"
+    except subprocess.TimeoutExpired as exc:
+        raise ToolError("Execution timed out") from exc
 
     finally:
         os.remove(file_path)

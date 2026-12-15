@@ -154,7 +154,7 @@ class MCPConfig:
     """MCP 服务配置"""
 
     enabled: frozenset[str] = field(default_factory=frozenset)
-    base_path: str = "./"
+    base_path: str = os.path.dirname(os.path.abspath(__file__))
 
     def get_active_dict(self) -> dict:
         """获取已启用的 MCP 配置字典"""
@@ -480,6 +480,9 @@ def build_llm_messages(history: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         role = message["role"]
         content = message["content"]
         metadata = message.get("metadata") or {}
+        # Only complete_tool_panel records a duration, including for failed tools.
+        if metadata.get("id") and metadata.get("title") and metadata.get("duration") is None:
+            continue
         if not metadata.get("title"):
             content = _message_content_for_llm(role, content)
         if isinstance(content, list) and all(
@@ -522,9 +525,8 @@ def make_generate_response(service: AgentService, config: AppConfig):
 
         history.append({"role": "user", "content": message})
         history.append({"role": "assistant", "content": TYPING_INDICATOR_HTML})
-        yield "", history
-
         try:
+            yield "", history
             messages = build_llm_messages(history[:-1])
             agent = await service.get_agent()
             tool_context = ToolSchema(
@@ -534,7 +536,7 @@ def make_generate_response(service: AgentService, config: AppConfig):
             )
             async for update in _stream_events(agent, messages, history, tool_context):
                 yield update
-        except asyncio.CancelledError:
+        except (asyncio.CancelledError, GeneratorExit):
             close_pending_tool_panels(history, "已中止")
             if history[-1]["content"] == TYPING_INDICATOR_HTML:
                 history[-1]["content"] = ""
@@ -545,7 +547,6 @@ def make_generate_response(service: AgentService, config: AppConfig):
             if history[-1]["content"] == TYPING_INDICATOR_HTML:
                 history[-1]["content"] = ""
             history[-1]["content"] += "\n⚠️ 生成失败。请检查服务配置后重试。"
-            yield "", history
 
         close_pending_tool_panels(history, "未返回结果")
         if history[-1]["content"] == TYPING_INDICATOR_HTML:
